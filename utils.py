@@ -3,10 +3,10 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 from t_tech.invest import AsyncClient, CandleInterval
-from talib import AD, ATR, CCI, EMA, MACD, OBV, RSI, SMA, STOCH, WILLR
+from talib import AD, ATR, EMA, MACD, OBV, RSI, SMA, STOCH, WILLR
 
 
-def quotation_to_float(quotation: pd.DataFrame):
+def quotation_to_float(quotation):
     """Преобразует объект Quotation (units+nano) в float"""
     return round(quotation.units + quotation.nano / 1000000000, 2)
 
@@ -127,7 +127,6 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
         g['month'] = g['date'].dt.month
         # Доходность
         g['return'] = g['close'].pct_change()
-        g['range'] = (g['high'] - g['low']) / g['close'].shift(1)
 
         # ATR
         g['atr'] = ATR(
@@ -135,13 +134,15 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
             g['low'].values,
             g['close'].values,
             timeperiod=14
-        )
+        ) / g.close
 
         # OBV
-        g['obv'] = OBV(
+        obv = pd.Series(OBV(
             g['close'].to_numpy(dtype=np.float64),
             g['volume'].to_numpy(dtype=np.float64)
-        )
+        ), g.index)
+
+        g['obv_20'] = (obv - obv.shift(20)) / g.volume.rolling(20).sum()
 
         # Stochastic
         stoch_k, stoch_d = stoch(g)
@@ -152,18 +153,18 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
         g['rsi'] = RSI(g['close'], 14)
 
         # EMA
-        g['ema_12'] = EMA(g['close'].values, timeperiod=12)
-        g['ema_26'] = EMA(g['close'].values, timeperiod=26)
+        g['ema_12'] = EMA(g['close'].values, timeperiod=12) / g.close
+        g['ema_26'] = EMA(g['close'].values, timeperiod=26) / g.close
 
         # SMA и отношения
-        g['sma_10'] = SMA(g['close'], 10)
-        g['sma_40'] = SMA(g['close'], 40)
+        g['sma_10'] = SMA(g['close'], 10) / g.close
+        g['sma_40'] = SMA(g['close'], 40) / g.close
 
         # MACD
         macd, signal, hist = calc_macd(g['close'], 12, 26, 9)
-        g['macd'] = macd
-        g['signal'] = signal
-        g['hist'] = hist
+        g['macd'] = macd / g.close
+        g['signal'] = signal / g.close
+        g['hist'] = hist / g.close
 
         # Williams R
         g['williams_r'] = WILLR(
@@ -183,12 +184,15 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
         g['momentum'] = g['close'] / g['close'].shift(5)
 
         # AD Line
-        g['ad_line'] = AD(
+        ad_line = pd.Series(AD(
             g['high'].to_numpy(dtype=np.float64),
             g['low'].to_numpy(dtype=np.float64),
             g['close'].to_numpy(dtype=np.float64),
             g['volume'].to_numpy(dtype=np.float64)
-        )
+        ), g.index)
+
+        g['ad_line_20'] = (ad_line / ad_line.shift(20)) / \
+            g.volume.rolling(20).sum()
 
         # Горизонт прогноза, пробовал разные, этот дал лучший результат
         horizon = 7
@@ -217,40 +221,50 @@ def calculate_indicators_for_prediction_modul(df: pd.DataFrame) -> pd.DataFrame:
 
     def _calc_group(g: pd.DataFrame) -> pd.DataFrame:
         g.close = g.close.replace(0, 1e-9)
+
         g['month'] = g['date'].dt.month
-
+        # Доходность
         g['return'] = g['close'].pct_change()
-        g['range'] = (g['high'] - g['low']) / g['close'].shift(1)
 
+        # ATR
         g['atr'] = ATR(
             g['high'].values,
             g['low'].values,
             g['close'].values,
             timeperiod=14
-        )
+        ) / g.close
 
-        g['obv'] = OBV(
+        # OBV
+        obv = pd.Series(OBV(
             g['close'].to_numpy(dtype=np.float64),
             g['volume'].to_numpy(dtype=np.float64)
-        )
+        ), g.index)
 
+        g['obv_20'] = (obv - obv.shift(20)) / g.volume.rolling(20).sum()
+
+        # Stochastic
         stoch_k, stoch_d = stoch(g)
         g['stoch_k'] = stoch_k
         g['stoch_d'] = stoch_d
 
+        # RSI
         g['rsi'] = RSI(g['close'], 14)
 
-        g['ema_12'] = EMA(g['close'].values, timeperiod=12)
-        g['ema_26'] = EMA(g['close'].values, timeperiod=26)
+        # EMA
+        g['ema_12'] = EMA(g['close'].values, timeperiod=12) / g.close
+        g['ema_26'] = EMA(g['close'].values, timeperiod=26) / g.close
 
-        g['sma_10'] = SMA(g['close'], 10)
-        g['sma_40'] = SMA(g['close'], 40)
+        # SMA и отношения
+        g['sma_10'] = SMA(g['close'], 10) / g.close
+        g['sma_40'] = SMA(g['close'], 40) / g.close
 
+        # MACD
         macd, signal, hist = calc_macd(g['close'], 12, 26, 9)
-        g['macd'] = macd
-        g['signal'] = signal
-        g['hist'] = hist
+        g['macd'] = macd / g.close
+        g['signal'] = signal / g.close
+        g['hist'] = hist / g.close
 
+        # Williams R
         g['williams_r'] = WILLR(
             g['high'].values,
             g['low'].values,
@@ -260,17 +274,23 @@ def calculate_indicators_for_prediction_modul(df: pd.DataFrame) -> pd.DataFrame:
 
         log_ret = np.log(g['close'] / g['close'].shift(1))
 
+        # Volatilty
         g['volatility_20'] = log_ret.rolling(20, min_periods=1).std()
         g['volatility_60'] = log_ret.rolling(60, min_periods=1).std()
 
+        # Momentum
         g['momentum'] = g['close'] / g['close'].shift(5)
 
-        g['ad_line'] = AD(
+        # AD Line
+        ad_line = pd.Series(AD(
             g['high'].to_numpy(dtype=np.float64),
             g['low'].to_numpy(dtype=np.float64),
             g['close'].to_numpy(dtype=np.float64),
             g['volume'].to_numpy(dtype=np.float64)
-        )
+        ), g.index)
+
+        g['ad_line_20'] = (ad_line / ad_line.shift(20)) / \
+            g.volume.rolling(20).sum()
 
         return g
 
