@@ -200,7 +200,7 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
         # Определяем долю изменения цены между текущей и будущей
         g['return_7d'] = (g.close.shift(-horizon) - g.close) / g.close
         # Если изменение положительно, то 1. Иначе 0.
-        g['target'] = (g['return_7d'] > 0).astype(float)
+        g['target'] = (g['return_7d'] > 0.01).astype(float)
 
         return g
 
