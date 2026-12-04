@@ -8,7 +8,7 @@ from talib import AD, ATR, EMA, MACD, OBV, RSI, SMA, STOCH, WILLR
 
 def quotation_to_float(quotation):
     """Преобразует объект Quotation (units+nano) в float"""
-    return round(quotation.units + quotation.nano / 1000000000, 2)
+    return quotation.units + quotation.nano / 1000000000
 
 
 async def get_stocks(TOKEN: str) -> dict:
@@ -121,9 +121,6 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
     df = df.sort_values(['ticker', 'date']).copy()
 
     def _calc_group(g: pd.DataFrame) -> pd.DataFrame:
-        # заменяем 0 на близкое значение, чтобы избежать деления на 0
-        g.close = g.close.replace(0, 1e-9)
-
         g['month'] = g['date'].dt.month
         # Доходность
         g['return'] = g['close'].pct_change()
@@ -220,8 +217,6 @@ def calculate_indicators_for_prediction_modul(df: pd.DataFrame) -> pd.DataFrame:
     df = df.sort_values(['ticker', 'date']).copy()
 
     def _calc_group(g: pd.DataFrame) -> pd.DataFrame:
-        g.close = g.close.replace(0, 1e-9)
-
         g['month'] = g['date'].dt.month
         # Доходность
         g['return'] = g['close'].pct_change()
